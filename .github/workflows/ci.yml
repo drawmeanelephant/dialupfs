@@ -77,7 +77,7 @@ jobs:
       - name: CLI smoke tests
         run: |
           cargo run --quiet -- profiles
-          cargo run --quiet -- benchmark --scheduler-only --modem v90 --bytes 4200 --threads 4
+          cargo run --quiet -- benchmark /tmp --scheduler-only --modem v90 --bytes 4200 --threads 4
           cargo run --quiet -- sound --output /tmp/dialupfs-handshake.wav --modem v90
           test -s /tmp/dialupfs-handshake.wav
 
