@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-24.04
+            mount_tests: true
+          - name: macOS Apple Silicon
+            os: macos-15
+            mount_tests: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install FUSE (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fuse3 pkg-config
+          sudo modprobe fuse || true
+          ls -l /dev/fuse || true
+
+      - name: Install macFUSE SDK and runtime (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/macfuse.dmg https://github.com/macfuse/macfuse/releases/download/macfuse-5.5.0/macfuse-5.5.0.dmg
+          hdiutil attach -nobrowse -readonly /tmp/macfuse.dmg
+          pkgutil --expand-full "/Volumes/macFUSE/Extras/macFUSE 5.5.0.pkg" /tmp/macfuse-pkg
+          hdiutil detach /Volumes/macFUSE
+          sudo cp -R /tmp/macfuse-pkg/Core.pkg/Payload/usr /usr/local/
+          sudo cp -R /tmp/macfuse-pkg/Core.pkg/Payload/Library/Filesystems/macfuse.fs /Library/Filesystems/
+          sudo cp -R /tmp/macfuse-pkg/Core.pkg/Payload/Library/Filesystems/macfuse.fs/Contents/Frameworks/MFMount.framework /Library/Frameworks/
+          pkg-config --modversion fuse
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Unit and integration tests
+        run: cargo test --all-targets
+
+      - name: Mount integration tests (Linux FUSE only)
+        if: matrix.mount_tests
+        env:
+          DIALUPFS_FUSE_TESTS: "1"
+        run: |
+          if [ -e /dev/fuse ]; then
+            cargo test --test mount -- --ignored --test-threads=1
+          else
+            echo "/dev/fuse unavailable; skipping real mount tests"
+          fi
+
+      - name: CLI smoke tests
+        run: |
+          cargo run --quiet -- profiles
+          cargo run --quiet -- benchmark --scheduler-only --modem v90 --bytes 4200 --threads 4
+          cargo run --quiet -- sound --output /tmp/dialupfs-handshake.wav --modem v90
+          test -s /tmp/dialupfs-handshake.wav
+
+      - name: Release build
+        run: cargo build --release
