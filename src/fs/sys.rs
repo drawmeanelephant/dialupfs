@@ -24,6 +24,16 @@ pub struct Stat {
     pub flags: u32,
 }
 
+#[allow(clippy::useless_conversion)]
+pub fn mode_t_to_u32(value: libc::mode_t) -> u32 {
+    u32::from(value)
+}
+
+#[allow(clippy::useless_conversion)]
+pub fn nlink_t_to_u64(value: libc::nlink_t) -> u64 {
+    u64::from(value)
+}
+
 #[cfg(target_os = "macos")]
 fn system_time(sec: libc::time_t, nsec: libc::c_long) -> std::time::SystemTime {
     if sec < 0 {
@@ -42,7 +52,7 @@ impl From<&libc::stat> for Stat {
             dev: st.st_dev as u64,
             ino: st.st_ino,
             mode: st.st_mode as u32,
-            nlink: st.st_nlink as u64,
+            nlink: nlink_t_to_u64(st.st_nlink),
             uid: st.st_uid,
             gid: st.st_gid,
             rdev: st.st_rdev as u64,
@@ -65,7 +75,7 @@ impl From<&libc::stat> for Stat {
             dev: st.st_dev,
             ino: st.st_ino,
             mode: st.st_mode,
-            nlink: st.st_nlink as u64,
+            nlink: nlink_t_to_u64(st.st_nlink),
             uid: st.st_uid,
             gid: st.st_gid,
             rdev: st.st_rdev,
@@ -406,16 +416,12 @@ pub fn fsync(fd: i32, datasync: bool) -> io::Result<()> {
     check(unsafe { libc::fsync(fd) })
 }
 
-#[cfg(target_os = "macos")]
-unsafe extern "C" {
-    #[link_name = "fchflagsat"]
-    fn fchflagsat(dirfd: i32, path: *const libc::c_char, flags: u32, options: i32) -> i32;
-}
-
 pub fn chflagsat(dirfd: i32, name: &CStr, flags: u32) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
-        check(unsafe { fchflagsat(dirfd, name.as_ptr(), flags, 0) })?;
+        let path = format!("/dev/fd/{dirfd}/{}", name.to_string_lossy());
+        let path = CString::new(path).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
+        check(unsafe { libc::lchflags(path.as_ptr(), flags) })?;
     }
     #[cfg(target_os = "linux")]
     {
