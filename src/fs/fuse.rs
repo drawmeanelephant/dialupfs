@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::fs::{Attributes, NodeKind, Passthrough, SetAttributes, TimeSpec, ROOT_INO};
+use crate::fs::{sys, Attributes, NodeKind, Passthrough, SetAttributes, TimeSpec, ROOT_INO};
 use crate::link::Link;
 use crate::modem::Modem;
 use fuser::{
@@ -131,14 +131,14 @@ impl ErrorReply for fuser::ReplyDirectory {
 }
 
 fn file_type_from_mode(mode: u32) -> FileType {
-    match mode & libc::S_IFMT as u32 {
-        x if x == libc::S_IFREG as u32 => FileType::RegularFile,
-        x if x == libc::S_IFDIR as u32 => FileType::Directory,
-        x if x == libc::S_IFLNK as u32 => FileType::Symlink,
-        x if x == libc::S_IFIFO as u32 => FileType::NamedPipe,
-        x if x == libc::S_IFCHR as u32 => FileType::CharDevice,
-        x if x == libc::S_IFBLK as u32 => FileType::BlockDevice,
-        x if x == libc::S_IFSOCK as u32 => FileType::Socket,
+    match mode & sys::mode_t_to_u32(libc::S_IFMT) {
+        x if x == sys::mode_t_to_u32(libc::S_IFREG) => FileType::RegularFile,
+        x if x == sys::mode_t_to_u32(libc::S_IFDIR) => FileType::Directory,
+        x if x == sys::mode_t_to_u32(libc::S_IFLNK) => FileType::Symlink,
+        x if x == sys::mode_t_to_u32(libc::S_IFIFO) => FileType::NamedPipe,
+        x if x == sys::mode_t_to_u32(libc::S_IFCHR) => FileType::CharDevice,
+        x if x == sys::mode_t_to_u32(libc::S_IFBLK) => FileType::BlockDevice,
+        x if x == sys::mode_t_to_u32(libc::S_IFSOCK) => FileType::Socket,
         _ => FileType::RegularFile,
     }
 }

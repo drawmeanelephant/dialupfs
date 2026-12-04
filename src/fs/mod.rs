@@ -29,10 +29,10 @@ pub enum NodeKind {
 
 impl NodeKind {
     pub fn from_mode(mode: u32) -> Self {
-        match (mode & libc::S_IFMT as u32) as libc::mode_t {
-            libc::S_IFREG => NodeKind::File,
-            libc::S_IFDIR => NodeKind::Directory,
-            libc::S_IFLNK => NodeKind::Symlink,
+        match mode & sys::mode_t_to_u32(libc::S_IFMT) {
+            x if x == sys::mode_t_to_u32(libc::S_IFREG) => NodeKind::File,
+            x if x == sys::mode_t_to_u32(libc::S_IFDIR) => NodeKind::Directory,
+            x if x == sys::mode_t_to_u32(libc::S_IFLNK) => NodeKind::Symlink,
             _ => NodeKind::Other,
         }
     }
@@ -324,8 +324,11 @@ impl Passthrough {
         let name = validate_component(name)?;
         let parent_node = self.node(parent)?;
         let parent_fd = self.dir_fd(&parent_node)?;
+        let links_before_unlink = sys::fstatat(parent_fd.as_raw_fd(), &name, false)
+            .map(|stat| stat.nlink)
+            .unwrap_or(1);
         sys::unlinkat(parent_fd.as_raw_fd(), &name, 0)?;
-        self.invalidate(parent, &name);
+        self.invalidate(parent, &name, links_before_unlink > 1);
         Ok(())
     }
 
@@ -335,7 +338,7 @@ impl Passthrough {
         let parent_node = self.node(parent)?;
         let parent_fd = self.dir_fd(&parent_node)?;
         sys::unlinkat(parent_fd.as_raw_fd(), &name, libc::AT_REMOVEDIR)?;
-        self.invalidate(parent, &name);
+        self.invalidate(parent, &name, false);
         Ok(())
     }
 
@@ -791,7 +794,7 @@ impl Passthrough {
         *nodes.lookup_counts.entry(ino).or_insert(0) += 1;
     }
 
-    fn invalidate(&self, parent: u64, name: &std::ffi::CStr) {
+    fn invalidate(&self, parent: u64, name: &std::ffi::CStr, preserve_identity: bool) {
         let mut nodes = self.nodes.write().unwrap();
         let removed = nodes
             .by_ino
@@ -799,17 +802,12 @@ impl Passthrough {
             .find(|node| node.parent == parent && node.name.as_deref() == Some(name))
             .cloned();
         if let Some(node) = removed {
-            if let Some(current) = nodes.by_ino.get(&node.ino).cloned() {
-                let replacement = Arc::new(Node {
-                    ino: current.ino,
-                    parent: current.parent,
-                    name: current.name.clone(),
-                    kind: current.kind,
-                    identity: current.identity,
-                    dir: current.dir.clone(),
-                    file: current.file.clone(),
-                });
-                nodes.by_ino.insert(current.ino, replacement);
+            if !preserve_identity {
+                if let Some(identity) = node.identity {
+                    if nodes.by_identity.get(&identity) == Some(&node.ino) {
+                        nodes.by_identity.remove(&identity);
+                    }
+                }
             }
             nodes.lookup_counts.remove(&node.ino);
         }
@@ -1252,7 +1250,11 @@ mod debug_tests {
         let a = fs.lookup(ROOT_INO, OsStr::new("a")).unwrap();
         let b = fs.lookup(ROOT_INO, OsStr::new("b")).unwrap();
         fs.unlink(ROOT_INO, OsStr::new("a")).unwrap();
-        fs.invalidate(ROOT_INO, std::ffi::CString::new("b").unwrap().as_c_str());
+        fs.invalidate(
+            ROOT_INO,
+            std::ffi::CString::new("b").unwrap().as_c_str(),
+            false,
+        );
         let _ = b;
         let c = fs
             .create(ROOT_INO, OsStr::new("c"), 0o644, libc::O_RDWR)
