@@ -29,10 +29,10 @@ pub enum NodeKind {
 
 impl NodeKind {
     pub fn from_mode(mode: u32) -> Self {
-        match mode & u32::from(libc::S_IFMT) {
-            x if x == u32::from(libc::S_IFREG) => NodeKind::File,
-            x if x == u32::from(libc::S_IFDIR) => NodeKind::Directory,
-            x if x == u32::from(libc::S_IFLNK) => NodeKind::Symlink,
+        match mode & sys::mode_t_to_u32(libc::S_IFMT) {
+            x if x == sys::mode_t_to_u32(libc::S_IFREG) => NodeKind::File,
+            x if x == sys::mode_t_to_u32(libc::S_IFDIR) => NodeKind::Directory,
+            x if x == sys::mode_t_to_u32(libc::S_IFLNK) => NodeKind::Symlink,
             _ => NodeKind::Other,
         }
     }
