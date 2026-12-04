@@ -48,9 +48,10 @@ jobs:
           hdiutil attach -nobrowse -readonly /tmp/macfuse.dmg
           pkgutil --expand-full "/Volumes/macFUSE/Extras/macFUSE 5.5.0.pkg" /tmp/macfuse-pkg
           hdiutil detach /Volumes/macFUSE
-          sudo cp -R /tmp/macfuse-pkg/Core.pkg/Payload/usr /usr/local/
+          sudo ditto /tmp/macfuse-pkg/Core.pkg/Payload/usr/local/ /usr/local/
           sudo cp -R /tmp/macfuse-pkg/Core.pkg/Payload/Library/Filesystems/macfuse.fs /Library/Filesystems/
           sudo cp -R /tmp/macfuse-pkg/Core.pkg/Payload/Library/Filesystems/macfuse.fs/Contents/Frameworks/MFMount.framework /Library/Frameworks/
+          echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig" >> "$GITHUB_ENV"
           pkg-config --modversion fuse
 
       - name: Format check
